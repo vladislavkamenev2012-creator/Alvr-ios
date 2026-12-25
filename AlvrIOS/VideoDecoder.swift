@@ -158,7 +158,7 @@ final class VideoDecoder {
             decompressionOutputRefCon: Unmanaged.passUnretained(self).toOpaque()
         )
 
-        let status = VTDecompressionSessionCreate(
+        let sessionStatus = VTDecompressionSessionCreate(
             allocator: kCFAllocatorDefault,
             formatDescription: fmt,
             decoderSpecification: nil,
@@ -166,8 +166,8 @@ final class VideoDecoder {
             outputCallback: &callback,
             decompressionSessionOut: &session
         )
-        guard status == noErr else {
-            onError?("Не удалось создать видеодекодер: \(status)")
+        guard sessionStatus == noErr else {
+            onError?("Не удалось создать видеодекодер: \(sessionStatus)")
             return
         }
 
