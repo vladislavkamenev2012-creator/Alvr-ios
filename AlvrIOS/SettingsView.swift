@@ -9,7 +9,7 @@ struct SettingsView: View {
         NavigationStack {
             Form {
                 Section("Подключение к ПК (ALVR)") {
-                    TextField("IP компьютера (например 192.168.1.50)", text: $settings.pcIP)
+                    TextField("IP компьютера (Wi-Fi или USB)", text: $settings.pcIP)
                         .keyboardType(.decimalPad)
                         .autocorrectionDisabled()
 
@@ -48,6 +48,10 @@ struct SettingsView: View {
                     }
 
                     Text(controller.networkCheckText)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+
+                    Text("Для подключения по USB включите «Режим модема» на iPhone и подключите его к ПК кабелем. Узнайте IPv4-адрес сетевого адаптера iPhone на ПК и укажите его выше. UDP-подключение пойдет через USB-сеть; разрешите ALVR входящий UDP-трафик в брандмауэре.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
