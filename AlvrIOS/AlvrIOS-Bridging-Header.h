@@ -6,12 +6,11 @@
 #include <stdbool.h>
 #include <stddef.h>
 
-typedef void (*AlvrOnFrameCallback)(
+typedef bool (*AlvrOnFrameCallback)(
     void *ctx,
     const uint8_t *data,
     size_t len,
-    uint64_t pts_ms,
-    bool is_idr
+    uint64_t pts_ns
 );
 
 typedef struct {
@@ -19,14 +18,18 @@ typedef struct {
     AlvrOnFrameCallback on_frame;
 } AlvrCallbacks;
 
-int32_t alvr_ios_start(
-    const char *host_ip,
-    uint16_t control_port,
-    const char *codec_hint,
-    AlvrCallbacks callbacks
-);
+typedef struct {
+    int32_t kind;
+    int32_t codec;
+} AlvrEvent;
+
+int32_t alvr_ios_start(const char *host_ip, uint32_t max_refresh_rate, AlvrCallbacks callbacks);
 void alvr_ios_send_head_pose(float qx, float qy, float qz, float qw, uint64_t timestamp_ns);
+void alvr_ios_send_view_params(float ipd_m);
 void alvr_ios_stop(void);
+bool alvr_ios_poll_event(AlvrEvent *event);
+size_t alvr_ios_copy_status(char *buffer, size_t capacity);
+size_t alvr_ios_copy_decoder_config(uint8_t *buffer, size_t capacity);
 const char *alvr_ios_version_string(void);
 
 #endif

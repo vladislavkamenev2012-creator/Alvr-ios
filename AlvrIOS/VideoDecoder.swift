@@ -4,47 +4,138 @@ import VideoToolbox
 import CoreMedia
 
 final class VideoDecoder {
+    private enum Codec {
+        case h264
+        case hevc
+    }
+
     private var session: VTDecompressionSession?
     private var formatDescription: CMVideoFormatDescription?
+    private var codec: Codec = .h264
+    private var vps: Data?
     private var sps: Data?
     private var pps: Data?
+    private var pendingNALs: [(Data, UInt64)] = []
     private let decodeQueue = DispatchQueue(label: "com.alvrios.decoder", qos: .userInteractive)
     var onFrame: ((CVPixelBuffer) -> Void)?
+    var onError: ((String) -> Void)?
 
-    func feedAnnexB(_ data: Data, ptsMs: UInt64) {
+    func configure(codec codecID: Int32) {
+        decodeQueue.async { [weak self] in
+            guard let self else { return }
+            if let session = self.session {
+                VTDecompressionSessionInvalidate(session)
+            }
+            self.session = nil
+            self.formatDescription = nil
+            self.codec = codecID == 1 ? .hevc : .h264
+            self.vps = nil
+            self.sps = nil
+            self.pps = nil
+            let queuedNALs = self.pendingNALs
+            self.pendingNALs.removeAll(keepingCapacity: true)
+            for (nal, ptsMs) in queuedNALs {
+                self.processNALs([nal], ptsMs: ptsMs)
+            }
+        }
+    }
+
+    @discardableResult
+    func feedAnnexB(_ data: Data, ptsMs: UInt64) -> Bool {
+        guard !data.isEmpty else { return false }
         decodeQueue.async { [weak self] in
             guard let self else { return }
             let nals = self.splitAnnexBNALUs(data)
-            for nal in nals where !nal.isEmpty {
-                let nalType = nal[0] & 0x1F
+            self.processNALs(nals, ptsMs: ptsMs)
+        }
+        return true
+    }
+
+    private func processNALs(_ nals: [Data], ptsMs: UInt64) {
+        for nal in nals where !nal.isEmpty {
+            guard let firstByte = nal.first else { continue }
+            let nalType: UInt8
+            switch codec {
+            case .h264:
+                nalType = firstByte & 0x1F
                 if nalType == 7 {
-                    self.sps = nal
-                    self.tryRebuildFormat()
-                } else if nalType == 8 {
-                    self.pps = nal
-                    self.tryRebuildFormat()
-                } else {
-                    self.decodeNAL(nal, ptsMs: ptsMs)
+                    sps = nal
+                    tryRebuildFormat()
+                    continue
                 }
+                if nalType == 8 {
+                    pps = nal
+                    tryRebuildFormat()
+                    continue
+                }
+            case .hevc:
+                guard nal.count >= 2 else { continue }
+                nalType = (firstByte >> 1) & 0x3F
+                if nalType == 32 {
+                    vps = nal
+                    tryRebuildFormat()
+                    continue
+                }
+                if nalType == 33 {
+                    sps = nal
+                    tryRebuildFormat()
+                    continue
+                }
+                if nalType == 34 {
+                    pps = nal
+                    tryRebuildFormat()
+                    continue
+                }
+            }
+
+            if session == nil {
+                pendingNALs.append((nal, ptsMs))
+                if pendingNALs.count > 60 {
+                    pendingNALs.removeFirst(pendingNALs.count - 60)
+                }
+            } else {
+                decodeNAL(nal, ptsMs: ptsMs)
             }
         }
     }
 
     private func tryRebuildFormat() {
-        guard let sps, let pps else { return }
-        let sets = [sps, pps]
-        let pointers = sets.map { ($0 as NSData).bytes.assumingMemoryBound(to: UInt8.self) }
+        let sets: [Data]
+        switch codec {
+        case .h264:
+            guard let sps, let pps else { return }
+            sets = [sps, pps]
+        case .hevc:
+            guard let vps, let sps, let pps else { return }
+            sets = [vps, sps, pps]
+        }
+        let parameterSetData = sets.map { $0 as NSData }
+        let pointers = parameterSetData.map { $0.bytes.assumingMemoryBound(to: UInt8.self) }
         let sizes = sets.map { $0.count }
 
         var desc: CMVideoFormatDescription?
-        let status = CMVideoFormatDescriptionCreateFromH264ParameterSets(
-            allocator: kCFAllocatorDefault,
-            parameterSetCount: 2,
-            parameterSetPointers: pointers,
-            parameterSetSizes: sizes,
-            nalUnitHeaderLength: 4,
-            formatDescriptionOut: &desc
-        )
+        let status: OSStatus
+        switch codec {
+        case .h264:
+            status = CMVideoFormatDescriptionCreateFromH264ParameterSets(
+                allocator: kCFAllocatorDefault,
+                parameterSetCount: sets.count,
+                parameterSetPointers: pointers,
+                parameterSetSizes: sizes,
+                nalUnitHeaderLength: 4,
+                formatDescriptionOut: &desc
+            )
+        case .hevc:
+            status = CMVideoFormatDescriptionCreateFromHEVCParameterSets(
+                allocator: kCFAllocatorDefault,
+                parameterSetCount: sets.count,
+                parameterSetPointers: pointers,
+                parameterSetSizes: sizes,
+                nalUnitHeaderLength: 4,
+                extensions: nil,
+                formatDescriptionOut: &desc
+            )
+        }
         guard status == noErr, let fmt = desc else { return }
         formatDescription = fmt
 
@@ -67,7 +158,7 @@ final class VideoDecoder {
             decompressionOutputRefCon: Unmanaged.passUnretained(self).toOpaque()
         )
 
-        VTDecompressionSessionCreate(
+        let status = VTDecompressionSessionCreate(
             allocator: kCFAllocatorDefault,
             formatDescription: fmt,
             decoderSpecification: nil,
@@ -75,6 +166,16 @@ final class VideoDecoder {
             outputCallback: &callback,
             decompressionSessionOut: &session
         )
+        guard status == noErr else {
+            onError?("Не удалось создать видеодекодер: \(status)")
+            return
+        }
+
+        let queuedNALs = pendingNALs
+        pendingNALs.removeAll(keepingCapacity: true)
+        for (nal, ptsMs) in queuedNALs {
+            decodeNAL(nal, ptsMs: ptsMs)
+        }
     }
 
     private func decodeNAL(_ nal: Data, ptsMs: UInt64) {
@@ -158,6 +259,9 @@ final class VideoDecoder {
         }
         if let s = start, bytes.count > s {
             result.append(Data(bytes[s..<bytes.count]))
+        }
+        if result.isEmpty, !bytes.isEmpty {
+            result.append(data)
         }
         return result
     }

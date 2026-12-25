@@ -2,12 +2,12 @@
 import Foundation
 import SwiftUI
 import MetalKit
+import UIKit
 import Combine
 
 final class AlvrClientController: ObservableObject {
     @Published var isRunning = false
     @Published var statusText = "Остановлено"
-    @Published var networkCheckText = "Проверка не запускалась"
     @Published var bridgeVersion: String = {
         if let cStr = alvr_ios_version_string() {
             return String(cString: cStr)
@@ -20,12 +20,18 @@ final class AlvrClientController: ObservableObject {
     private var renderer: StereoRenderer?
     private var activeSettings = AlvrSettings()
     private var callbackContext: UnsafeMutableRawPointer?
+    private var eventTimer: Timer?
 
     func attach(mtkView: MTKView) {
         renderer = StereoRenderer(mtkView: mtkView)
         renderer?.shaderParams = SIMD3<Float>(activeSettings.k1, activeSettings.k2, activeSettings.eyeOffset)
         decoder.onFrame = { [weak self] pb in
             self?.renderer?.updateFrame(pb)
+        }
+        decoder.onError = { [weak self] message in
+            DispatchQueue.main.async {
+                self?.statusText = message
+            }
         }
         motion.onPose = { quat, ts in
             alvr_ios_send_head_pose(quat.vector.x, quat.vector.y, quat.vector.z, quat.vector.w, ts)
@@ -40,68 +46,102 @@ final class AlvrClientController: ObservableObject {
         }
     }
 
-    func testConnection(settings: AlvrSettings) {
-        guard settings.isValidIP else {
-            networkCheckText = "Некорректный IP"
-            return
-        }
-        guard settings.isValidControlPort else {
-            networkCheckText = "Некорректный порт"
-            return
-        }
-        networkCheckText = "Проверка ALVR невозможна: протокол клиента ещё не реализован"
-    }
-
     func start() {
         guard !isRunning else { return }
-        guard activeSettings.isValidIP, activeSettings.isValidControlPort else {
-            statusText = "Укажи корректный IP ПК в настройках"
+        guard activeSettings.isValidIP else {
+            statusText = "Укажите корректный IPv4-адрес ПК в настройках"
             return
         }
-
-        motion.start(hz: activeSettings.motionHz)
 
         let ctx = Unmanaged.passRetained(self).toOpaque()
         callbackContext = ctx
 
         let callbacks = AlvrCallbacks(
             ctx: ctx,
-            on_frame: { ctx, data, len, ptsMs, _ in
-                guard let ctx, let data, len > 0 else { return }
+            on_frame: { ctx, data, len, ptsNs in
+                guard let ctx, let data, len > 0 else { return false }
                 let ctrl = Unmanaged<AlvrClientController>.fromOpaque(ctx).takeUnretainedValue()
                 let bytes = Data(bytes: data, count: Int(len))
-                ctrl.decoder.feedAnnexB(bytes, ptsMs: ptsMs)
+                return ctrl.decoder.feedAnnexB(bytes, ptsMs: ptsNs / 1_000_000)
             }
         )
 
-        let codecHint = activeSettings.codec == .hevc ? "hevc" : "h264"
-        let code = activeSettings.pcIP.withCString { ipPtr in
-            codecHint.withCString { codecPtr in
-                alvr_ios_start(ipPtr, UInt16(activeSettings.controlPort), codecPtr, callbacks)
-            }
+        let refreshRate = UInt32(UIScreen.main.maximumFramesPerSecond)
+        let code = activeSettings.pcIP.withCString { ip in
+            alvr_ios_start(ip, refreshRate, callbacks)
         }
 
         if code == 0 {
             isRunning = true
-            statusText = "Сессия → \(activeSettings.pcIP):\(activeSettings.controlPort)"
-        } else if code == -4 {
-            releaseCallbackContext()
-            motion.stop()
-            statusText = "Клиент ALVR ещё не реализован"
+            statusText = "Поиск ALVR-сервера…"
+            motion.start(hz: activeSettings.motionHz)
+            eventTimer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
+                self?.pollAlvrEvents()
+            }
         } else {
             releaseCallbackContext()
-            motion.stop()
             statusText = "Ошибка запуска: \(code)"
         }
     }
 
     func stop() {
         guard isRunning else { return }
+        eventTimer?.invalidate()
+        eventTimer = nil
         motion.stop()
         alvr_ios_stop()
         releaseCallbackContext()
         isRunning = false
         statusText = "Остановлено"
+    }
+
+    private func pollAlvrEvents() {
+        var event = AlvrEvent(kind: 0, codec: -1)
+        while alvr_ios_poll_event(&event) {
+            switch event.kind {
+            case 1:
+                statusText = readBridgeStatus()
+            case 2:
+                alvr_ios_send_view_params(0.064)
+                statusText = "Подключено к ALVR, запускается поток…"
+            case 3:
+                statusText = "Поток остановлен"
+            case 4:
+                configureDecoder(codec: event.codec)
+            default:
+                break
+            }
+        }
+    }
+
+    private func readBridgeStatus() -> String {
+        let required = alvr_ios_copy_status(nil, 0)
+        guard required > 1 else { return "Поиск ALVR-сервера…" }
+        var bytes = [CChar](repeating: 0, count: Int(required))
+        bytes.withUnsafeMutableBufferPointer { buffer in
+            _ = alvr_ios_copy_status(buffer.baseAddress, buffer.count)
+        }
+        return String(cString: bytes)
+    }
+
+    private func configureDecoder(codec: Int32) {
+        guard codec == 0 || codec == 1 else {
+            statusText = "Выберите H.264 или HEVC в настройках ALVR на ПК"
+            return
+        }
+
+        decoder.configure(codec: codec)
+        let required = alvr_ios_copy_decoder_config(nil, 0)
+        guard required > 0 else {
+            statusText = "ALVR не передал конфигурацию видеодекодера"
+            return
+        }
+
+        var bytes = [UInt8](repeating: 0, count: Int(required))
+        bytes.withUnsafeMutableBufferPointer { buffer in
+            _ = alvr_ios_copy_decoder_config(buffer.baseAddress, buffer.count)
+        }
+        _ = decoder.feedAnnexB(Data(bytes), ptsMs: 0)
     }
 
     private func releaseCallbackContext() {

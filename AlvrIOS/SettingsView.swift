@@ -9,51 +9,20 @@ struct SettingsView: View {
         NavigationStack {
             Form {
                 Section("Подключение к ПК (ALVR)") {
-                    TextField("IP компьютера (Wi-Fi или USB)", text: $settings.pcIP)
+                    TextField("IPv4-адрес компьютера", text: $settings.pcIP)
                         .keyboardType(.decimalPad)
                         .autocorrectionDisabled()
 
                     if !settings.isValidIP {
-                        Text("Проверь формат IPv4-адреса")
+                        Text("Укажите корректный IPv4-адрес")
                             .font(.caption)
                             .foregroundStyle(.red)
                     }
 
-                    HStack {
-                        Text("Порт discovery/control")
-                        Spacer()
-                        TextField("9943", value: $settings.controlPort, format: .number)
-                            .keyboardType(.numberPad)
-                            .multilineTextAlignment(.trailing)
-                            .frame(width: 90)
-                    }
-
-                    HStack {
-                        Text("Порт потока")
-                        Spacer()
-                        TextField("9944", value: $settings.streamPort, format: .number)
-                            .keyboardType(.numberPad)
-                            .multilineTextAlignment(.trailing)
-                            .frame(width: 90)
-                    }
-
-                    Picker("Кодек", selection: $settings.codec) {
-                        ForEach(VideoCodecOption.allCases) { option in
-                            Text(option.rawValue).tag(option)
-                        }
-                    }
-
-                    Button("Проверить UDP-доступность ПК") {
-                        controller.testConnection(settings: settings)
-                    }
-
-                    Text(controller.networkCheckText)
+                    Text("Нажмите «Старт», затем в ALVR Dashboard откройте Devices и нажмите Trust рядом с iPhone. Для USB включите «Режим модема» на iPhone, подключите кабель и укажите IPv4-адрес USB-сетевого интерфейса ПК. Не включайте Wired Connection в ALVR: этот режим рассчитан на Android/ADB. Выберите H.264 или HEVC; AV1 пока не поддерживается.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
-
-                    Text("USB-модем iPhone предоставляет IP-сеть, но текущая сборка приложения пока не реализует протокол ALVR. Подключение не заработает, пока не будет добавлен совместимый клиент.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    LabeledContent("Состояние", value: controller.statusText)
                 }
 
                 Section("Гироскоп и линзы шлема") {
