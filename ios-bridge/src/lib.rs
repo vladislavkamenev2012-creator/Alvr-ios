@@ -5,13 +5,8 @@ use std::os::raw::c_char;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
-pub type OnFrameCallback = extern "C" fn(
-    ctx: *mut c_void,
-    data: *const u8,
-    len: size_t,
-    pts_ms: u64,
-    is_idr: bool,
-);
+pub type OnFrameCallback =
+    extern "C" fn(ctx: *mut c_void, data: *const u8, len: size_t, pts_ms: u64, is_idr: bool);
 
 #[repr(C)]
 pub struct AlvrCallbacks {
@@ -22,14 +17,12 @@ pub struct AlvrCallbacks {
 struct SessionState {
     target: Option<SocketAddr>,
     socket: Option<UdpSocket>,
-    callbacks: Option<AlvrCallbacks>,
 }
 
 static RUNNING: AtomicBool = AtomicBool::new(false);
 static STATE: Mutex<SessionState> = Mutex::new(SessionState {
     target: None,
     socket: None,
-    callbacks: None,
 });
 
 #[no_mangle]
@@ -37,7 +30,7 @@ pub extern "C" fn alvr_ios_start(
     host_ip: *const c_char,
     control_port: u16,
     _codec_hint: *const c_char,
-    callbacks: AlvrCallbacks,
+    _callbacks: AlvrCallbacks,
 ) -> i32 {
     if host_ip.is_null() {
         return -1;
@@ -57,7 +50,6 @@ pub extern "C" fn alvr_ios_start(
         let _ = socket.send_to(b"ALVR_IOS_HELLO", addr);
         guard.target = Some(addr);
         guard.socket = Some(socket);
-        guard.callbacks = Some(callbacks);
     }
 
     RUNNING.store(true, Ordering::SeqCst);
@@ -65,13 +57,7 @@ pub extern "C" fn alvr_ios_start(
 }
 
 #[no_mangle]
-pub extern "C" fn alvr_ios_send_head_pose(
-    qx: f32,
-    qy: f32,
-    qz: f32,
-    qw: f32,
-    timestamp_ns: u64,
-) {
+pub extern "C" fn alvr_ios_send_head_pose(qx: f32, qy: f32, qz: f32, qw: f32, timestamp_ns: u64) {
     if !RUNNING.load(Ordering::SeqCst) {
         return;
     }
@@ -94,7 +80,6 @@ pub extern "C" fn alvr_ios_stop() {
     if let Ok(mut guard) = STATE.lock() {
         guard.socket = None;
         guard.target = None;
-        guard.callbacks = None;
     }
 }
 

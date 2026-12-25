@@ -68,4 +68,8 @@ final class AlvrSettings: ObservableObject {
             return String(n) == part || part == "0"
         }
     }
+
+    var isValidControlPort: Bool {
+        (1...65535).contains(controlPort)
+    }
 }

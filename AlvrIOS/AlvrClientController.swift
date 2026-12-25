@@ -47,10 +47,14 @@ final class AlvrClientController: ObservableObject {
             networkCheckText = "Некорректный IP"
             return
         }
+        guard settings.isValidControlPort else {
+            networkCheckText = "Некорректный порт"
+            return
+        }
         probeConnection?.cancel()
         let host = NWEndpoint.Host(settings.pcIP)
         let port = NWEndpoint.Port(rawValue: UInt16(settings.controlPort)) ?? 9943
-        let conn = NWConnection(host: host, port: port, UDP: .init())
+        let conn = NWConnection(host: host, port: port, using: .udp)
         probeConnection = conn
         networkCheckText = "Отправка UDP-пробы на \(settings.pcIP):\(port)..."
 
@@ -79,7 +83,7 @@ final class AlvrClientController: ObservableObject {
 
     func start() {
         guard !isRunning else { return }
-        guard activeSettings.isValidIP else {
+        guard activeSettings.isValidIP, activeSettings.isValidControlPort else {
             statusText = "Укажи корректный IP ПК в настройках"
             return
         }
