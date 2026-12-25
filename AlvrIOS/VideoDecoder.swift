@@ -15,12 +15,13 @@ final class VideoDecoder {
     private var vps: Data?
     private var sps: Data?
     private var pps: Data?
-    private var pendingNALs: [(Data, UInt64)] = []
+    private var pendingPackets: [(Data, UInt64)] = []
     private let decodeQueue = DispatchQueue(label: "com.alvrios.decoder", qos: .userInteractive)
+    private var lastReportedError: String?
     var onFrame: ((CVPixelBuffer) -> Void)?
     var onError: ((String) -> Void)?
 
-    func configure(codec codecID: Int32) {
+    func configure(codec codecID: Int32, config: Data) {
         decodeQueue.async { [weak self] in
             guard let self else { return }
             if let session = self.session {
@@ -32,10 +33,12 @@ final class VideoDecoder {
             self.vps = nil
             self.sps = nil
             self.pps = nil
-            let queuedNALs = self.pendingNALs
-            self.pendingNALs.removeAll(keepingCapacity: true)
-            for (nal, ptsMs) in queuedNALs {
-                self.processNALs([nal], ptsMs: ptsMs)
+            self.lastReportedError = nil
+            for nal in self.splitAnnexBNALUs(config) {
+                self.storeParameterSet(nal)
+            }
+            if self.session == nil {
+                self.reportError("Не удалось разобрать конфигурацию видеопотока ALVR")
             }
         }
     }
@@ -45,58 +48,94 @@ final class VideoDecoder {
         guard !data.isEmpty else { return false }
         decodeQueue.async { [weak self] in
             guard let self else { return }
-            let nals = self.splitAnnexBNALUs(data)
-            self.processNALs(nals, ptsMs: ptsMs)
+            self.processPacket(data, ptsMs: ptsMs)
         }
         return true
     }
 
-    private func processNALs(_ nals: [Data], ptsMs: UInt64) {
-        for nal in nals where !nal.isEmpty {
-            guard let firstByte = nal.first else { continue }
-            let nalType: UInt8
-            switch codec {
-            case .h264:
-                nalType = firstByte & 0x1F
-                if nalType == 7 {
-                    sps = nal
-                    tryRebuildFormat()
-                    continue
-                }
-                if nalType == 8 {
-                    pps = nal
-                    tryRebuildFormat()
-                    continue
-                }
-            case .hevc:
-                guard nal.count >= 2 else { continue }
-                nalType = (firstByte >> 1) & 0x3F
-                if nalType == 32 {
-                    vps = nal
-                    tryRebuildFormat()
-                    continue
-                }
-                if nalType == 33 {
-                    sps = nal
-                    tryRebuildFormat()
-                    continue
-                }
-                if nalType == 34 {
-                    pps = nal
-                    tryRebuildFormat()
-                    continue
-                }
+    private func processPacket(_ data: Data, ptsMs: UInt64) {
+        if session == nil {
+            pendingPackets.append((data, ptsMs))
+            if pendingPackets.count > 10 {
+                pendingPackets.removeFirst(pendingPackets.count - 10)
+            }
+            return
+        }
+
+        var accessUnit = Data()
+        for nal in splitAnnexBNALUs(data) where !nal.isEmpty {
+            if storeParameterSet(nal) {
+                continue
             }
 
-            if session == nil {
-                pendingNALs.append((nal, ptsMs))
-                if pendingNALs.count > 60 {
-                    pendingNALs.removeFirst(pendingNALs.count - 60)
+            var length = UInt32(nal.count).bigEndian
+            accessUnit.append(Data(bytes: &length, count: 4))
+            accessUnit.append(nal)
+        }
+
+        guard !accessUnit.isEmpty else { return }
+        if session == nil {
+            pendingPackets.append((data, ptsMs))
+            if pendingPackets.count > 10 {
+                pendingPackets.removeFirst(pendingPackets.count - 10)
+            }
+        } else {
+            decodeAccessUnit(accessUnit, ptsMs: ptsMs)
+        }
+    }
+
+    @discardableResult
+    private func storeParameterSet(_ nal: Data) -> Bool {
+        guard let firstByte = nal.first else { return false }
+        var changed = false
+        switch codec {
+        case .h264:
+            let nalType = firstByte & 0x1F
+            if nalType == 7 {
+                if sps != nal {
+                    sps = nal
+                    changed = true
+                }
+            } else if nalType == 8 {
+                if pps != nal {
+                    pps = nal
+                    changed = true
                 }
             } else {
-                decodeNAL(nal, ptsMs: ptsMs)
+                return false
+            }
+        case .hevc:
+            guard nal.count >= 2 else { return false }
+            let nalType = (firstByte >> 1) & 0x3F
+            if nalType == 32 {
+                if vps != nal {
+                    vps = nal
+                    changed = true
+                }
+            } else if nalType == 33 {
+                if sps != nal {
+                    sps = nal
+                    changed = true
+                }
+            } else if nalType == 34 {
+                if pps != nal {
+                    pps = nal
+                    changed = true
+                }
+            } else {
+                return false
             }
         }
+        if changed {
+            tryRebuildFormat()
+        }
+        return true
+    }
+
+    private func reportError(_ message: String) {
+        guard lastReportedError != message else { return }
+        lastReportedError = message
+        onError?(message)
     }
 
     private func tryRebuildFormat() {
@@ -136,7 +175,10 @@ final class VideoDecoder {
                 formatDescriptionOut: &desc
             )
         }
-        guard status == noErr, let fmt = desc else { return }
+        guard status == noErr, let fmt = desc else {
+            reportError("Неподдерживаемая конфигурация видеопотока: \(status)")
+            return
+        }
         formatDescription = fmt
 
         if let old = session {
@@ -167,74 +209,82 @@ final class VideoDecoder {
             decompressionSessionOut: &session
         )
         guard sessionStatus == noErr else {
-            onError?("Не удалось создать видеодекодер: \(sessionStatus)")
+            reportError("Не удалось создать видеодекодер: \(sessionStatus)")
             return
         }
 
-        let queuedNALs = pendingNALs
-        pendingNALs.removeAll(keepingCapacity: true)
-        for (nal, ptsMs) in queuedNALs {
-            decodeNAL(nal, ptsMs: ptsMs)
+        let queuedPackets = pendingPackets
+        pendingPackets.removeAll(keepingCapacity: true)
+        for (packet, ptsMs) in queuedPackets {
+            processPacket(packet, ptsMs: ptsMs)
         }
     }
 
-    private func decodeNAL(_ nal: Data, ptsMs: UInt64) {
+    private func decodeAccessUnit(_ accessUnit: Data, ptsMs: UInt64) {
         guard let session, let formatDescription else { return }
 
-        var avcc = Data(capacity: nal.count + 4)
-        var length = UInt32(nal.count).bigEndian
-        avcc.append(Data(bytes: &length, count: 4))
-        avcc.append(nal)
-
         var blockBuffer: CMBlockBuffer?
-        avcc.withUnsafeBytes { raw in
-            guard let ptr = raw.baseAddress else { return }
-            CMBlockBufferCreateWithMemoryBlock(
-                allocator: kCFAllocatorDefault,
-                memoryBlock: nil,
-                blockLength: avcc.count,
-                blockAllocator: kCFAllocatorDefault,
-                customBlockSource: nil,
-                offsetToData: 0,
-                dataLength: avcc.count,
-                flags: 0,
-                blockBufferOut: &blockBuffer
-            )
-            if let bb = blockBuffer {
-                CMBlockBufferReplaceDataBytes(
-                    with: ptr,
-                    blockBuffer: bb,
-                    offsetIntoDestination: 0,
-                    dataLength: avcc.count
-                )
-            }
+        let blockStatus = CMBlockBufferCreateWithMemoryBlock(
+            allocator: kCFAllocatorDefault,
+            memoryBlock: nil,
+            blockLength: accessUnit.count,
+            blockAllocator: kCFAllocatorDefault,
+            customBlockSource: nil,
+            offsetToData: 0,
+            dataLength: accessUnit.count,
+            flags: 0,
+            blockBufferOut: &blockBuffer
+        )
+        guard blockStatus == noErr, let blockBuffer else {
+            reportError("Не удалось создать буфер видеокадра: \(blockStatus)")
+            return
         }
-        guard let blockBuffer else { return }
+
+        var copyStatus: OSStatus = noErr
+        accessUnit.withUnsafeBytes { raw in
+            guard let ptr = raw.baseAddress else { return }
+            copyStatus = CMBlockBufferReplaceDataBytes(
+                with: ptr,
+                blockBuffer: blockBuffer,
+                offsetIntoDestination: 0,
+                dataLength: accessUnit.count
+            )
+        }
+        guard copyStatus == noErr else {
+            reportError("Не удалось скопировать видеокадр: \(copyStatus)")
+            return
+        }
 
         var sampleBuffer: CMSampleBuffer?
         let pts = CMTime(value: Int64(ptsMs), timescale: 1000)
         var timing = CMSampleTimingInfo(duration: .invalid, presentationTimeStamp: pts, decodeTimeStamp: .invalid)
+        var sampleSize = accessUnit.count
 
-        CMSampleBufferCreateReady(
+        let sampleStatus = CMSampleBufferCreateReady(
             allocator: kCFAllocatorDefault,
             dataBuffer: blockBuffer,
             formatDescription: formatDescription,
             sampleCount: 1,
             sampleTimingEntryCount: 1,
             sampleTimingArray: &timing,
-            sampleSizeEntryCount: 0,
-            sampleSizeArray: nil,
+            sampleSizeEntryCount: 1,
+            sampleSizeArray: &sampleSize,
             sampleBufferOut: &sampleBuffer
         )
+        guard sampleStatus == noErr, let sampleBuffer else {
+            reportError("Не удалось собрать sample buffer: \(sampleStatus)")
+            return
+        }
 
-        if let sampleBuffer {
-            VTDecompressionSessionDecodeFrame(
-                session,
-                sampleBuffer: sampleBuffer,
-                flags: [._EnableAsynchronousDecompression, ._1xRealTimePlayback],
-                frameRefcon: nil,
-                infoFlagsOut: nil
-            )
+        let decodeStatus = VTDecompressionSessionDecodeFrame(
+            session,
+            sampleBuffer: sampleBuffer,
+            flags: [._EnableAsynchronousDecompression, ._1xRealTimePlayback],
+            frameRefcon: nil,
+            infoFlagsOut: nil
+        )
+        if decodeStatus != noErr {
+            reportError("Ошибка декодирования кадра: \(decodeStatus)")
         }
     }
 

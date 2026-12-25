@@ -57,11 +57,7 @@ fn client() -> &'static Mutex<Option<ClientCoreContext>> {
 }
 
 #[no_mangle]
-pub extern "C" fn alvr_ios_start(
-    host_ip: *const c_char,
-    max_refresh_rate: u32,
-    callbacks: AlvrCallbacks,
-) -> i32 {
+pub extern "C" fn alvr_ios_start(host_ip: *const c_char, callbacks: AlvrCallbacks) -> i32 {
     if host_ip.is_null() {
         return -1;
     }
@@ -79,12 +75,8 @@ pub extern "C" fn alvr_ios_start(
     let mut client = client().lock();
     let context = client.get_or_insert_with(|| {
         ClientCoreContext::new(ClientCapabilities {
-            default_view_resolution: UVec2::new(1920, 1080),
-            refresh_rates: if max_refresh_rate >= 120 {
-                vec![60.0, 120.0]
-            } else {
-                vec![60.0]
-            },
+            default_view_resolution: UVec2::new(1280, 720),
+            refresh_rates: vec![60.0],
             foveated_encoding: false,
             encoder_high_profile: true,
             encoder_10_bits: false,

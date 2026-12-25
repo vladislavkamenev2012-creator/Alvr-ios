@@ -2,7 +2,6 @@
 import Foundation
 import SwiftUI
 import MetalKit
-import UIKit
 import Combine
 
 final class AlvrClientController: ObservableObject {
@@ -66,9 +65,8 @@ final class AlvrClientController: ObservableObject {
             }
         )
 
-        let refreshRate = UInt32(UIScreen.main.maximumFramesPerSecond)
         let code = activeSettings.pcIP.withCString { ip in
-            alvr_ios_start(ip, refreshRate, callbacks)
+            alvr_ios_start(ip, callbacks)
         }
 
         if code == 0 {
@@ -130,7 +128,6 @@ final class AlvrClientController: ObservableObject {
             return
         }
 
-        decoder.configure(codec: codec)
         let required = alvr_ios_copy_decoder_config(nil, 0)
         guard required > 0 else {
             statusText = "ALVR не передал конфигурацию видеодекодера"
@@ -141,7 +138,7 @@ final class AlvrClientController: ObservableObject {
         bytes.withUnsafeMutableBufferPointer { buffer in
             _ = alvr_ios_copy_decoder_config(buffer.baseAddress, buffer.count)
         }
-        _ = decoder.feedAnnexB(Data(bytes), ptsMs: 0)
+        decoder.configure(codec: codec, config: Data(bytes))
     }
 
     private func releaseCallbackContext() {
