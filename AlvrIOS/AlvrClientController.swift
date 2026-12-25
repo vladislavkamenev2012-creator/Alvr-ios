@@ -2,7 +2,6 @@
 import Foundation
 import SwiftUI
 import MetalKit
-import Network
 import Combine
 
 final class AlvrClientController: ObservableObject {
@@ -21,7 +20,6 @@ final class AlvrClientController: ObservableObject {
     private var renderer: StereoRenderer?
     private var activeSettings = AlvrSettings()
     private var callbackContext: UnsafeMutableRawPointer?
-    private var probeConnection: NWConnection?
 
     func attach(mtkView: MTKView) {
         renderer = StereoRenderer(mtkView: mtkView)
@@ -51,34 +49,7 @@ final class AlvrClientController: ObservableObject {
             networkCheckText = "Некорректный порт"
             return
         }
-        probeConnection?.cancel()
-        let host = NWEndpoint.Host(settings.pcIP)
-        let port = NWEndpoint.Port(rawValue: UInt16(settings.controlPort)) ?? 9943
-        let conn = NWConnection(host: host, port: port, using: .udp)
-        probeConnection = conn
-        networkCheckText = "Отправка UDP-пробы на \(settings.pcIP):\(port)..."
-
-        conn.stateUpdateHandler = { [weak self] state in
-            DispatchQueue.main.async {
-                switch state {
-                case .ready:
-                    conn.send(content: Data("ALVR_PROBE".utf8), completion: .contentProcessed { err in
-                        DispatchQueue.main.async {
-                            if let err {
-                                self?.networkCheckText = "Ошибка отправки: \(err.localizedDescription)"
-                            } else {
-                                self?.networkCheckText = "UDP-пакет отправлен (проверь firewall на ПК)"
-                            }
-                        }
-                    })
-                case .failed(let err):
-                    self?.networkCheckText = "Сбой сети: \(err.localizedDescription)"
-                default:
-                    break
-                }
-            }
-        }
-        conn.start(queue: .global(qos: .userInitiated))
+        networkCheckText = "Проверка ALVR невозможна: протокол клиента ещё не реализован"
     }
 
     func start() {
@@ -113,6 +84,10 @@ final class AlvrClientController: ObservableObject {
         if code == 0 {
             isRunning = true
             statusText = "Сессия → \(activeSettings.pcIP):\(activeSettings.controlPort)"
+        } else if code == -4 {
+            releaseCallbackContext()
+            motion.stop()
+            statusText = "Клиент ALVR ещё не реализован"
         } else {
             releaseCallbackContext()
             motion.stop()
@@ -137,7 +112,6 @@ final class AlvrClientController: ObservableObject {
     }
 
     deinit {
-        probeConnection?.cancel()
         stop()
     }
 }
