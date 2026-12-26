@@ -40,6 +40,10 @@ struct SettingsView: View {
                         Text("120 Гц").tag(120.0)
                     }
 
+                    Toggle("Инвертировать наклон вверх/вниз", isOn: $settings.invertPitch)
+                    Toggle("Инвертировать поворот влево/вправо", isOn: $settings.invertYaw)
+                    Toggle("Инвертировать наклон к плечу", isOn: $settings.invertRoll)
+
                     VStack(alignment: .leading) {
                         Text("Дисторсия k1: \(settings.k1, specifier: "%.2f")")
                         Slider(value: $settings.k1, in: 0.0...0.5)

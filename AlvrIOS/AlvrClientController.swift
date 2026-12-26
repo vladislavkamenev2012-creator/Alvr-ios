@@ -41,7 +41,7 @@ final class AlvrClientController: ObservableObject {
         activeSettings = settings
         renderer?.shaderParams = SIMD3<Float>(settings.k1, settings.k2, settings.eyeOffset)
         if isRunning {
-            motion.start(hz: settings.motionHz)
+            startMotionTracking(settings)
         }
     }
 
@@ -78,7 +78,7 @@ final class AlvrClientController: ObservableObject {
         if code == 0 {
             isRunning = true
             statusText = useUSBTunnel ? "Ожидание ALVR по USB…" : "Поиск ALVR-сервера…"
-            motion.start(hz: activeSettings.motionHz)
+            startMotionTracking(activeSettings)
             eventTimer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
                 self?.pollAlvrEvents()
             }
@@ -86,6 +86,15 @@ final class AlvrClientController: ObservableObject {
             releaseCallbackContext()
             statusText = "Ошибка запуска: \(code)"
         }
+    }
+
+    private func startMotionTracking(_ settings: AlvrSettings) {
+        motion.start(
+            hz: settings.motionHz,
+            invertPitch: settings.invertPitch,
+            invertYaw: settings.invertYaw,
+            invertRoll: settings.invertRoll
+        )
     }
 
     func stop() {

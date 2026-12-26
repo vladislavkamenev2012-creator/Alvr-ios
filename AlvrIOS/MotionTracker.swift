@@ -15,11 +15,14 @@ final class MotionTracker {
         queue.qualityOfService = .userInteractive
     }
 
-    func start(hz: Double) {
+    func start(hz: Double, invertPitch: Bool, invertYaw: Bool, invertRoll: Bool) {
         stop()
         guard manager.isDeviceMotionAvailable else { return }
         attitudeLock.lock()
         referenceAttitude = nil
+        self.invertPitch = invertPitch
+        self.invertYaw = invertYaw
+        self.invertRoll = invertRoll
         attitudeLock.unlock()
         manager.deviceMotionUpdateInterval = 1.0 / max(30.0, hz)
         manager.startDeviceMotionUpdates(
@@ -32,6 +35,9 @@ final class MotionTracker {
             self.attitudeLock.lock()
             let reference = self.referenceAttitude ?? current
             self.referenceAttitude = reference
+            let invertPitch = self.invertPitch
+            let invertYaw = self.invertYaw
+            let invertRoll = self.invertRoll
             self.attitudeLock.unlock()
 
             let relative = simd_inverse(reference) * current
@@ -44,11 +50,21 @@ final class MotionTracker {
                 iz: 0,
                 r: 0
             )
-            let quat = landscapeSpeakerRight * relative * simd_inverse(landscapeSpeakerRight)
+            let headsetRotation = landscapeSpeakerRight * relative * simd_inverse(landscapeSpeakerRight)
+            let quat = simd_quatf(
+                ix: invertPitch ? -headsetRotation.vector.x : headsetRotation.vector.x,
+                iy: invertYaw ? -headsetRotation.vector.y : headsetRotation.vector.y,
+                iz: invertRoll ? -headsetRotation.vector.z : headsetRotation.vector.z,
+                r: headsetRotation.vector.w
+            )
             let ts = UInt64(max(0.0, motion.timestamp) * 1_000_000_000.0)
             self.onPose?(quat, ts)
         }
     }
+
+    private var invertPitch = true
+    private var invertYaw = false
+    private var invertRoll = true
 
     func stop() {
         manager.stopDeviceMotionUpdates()
