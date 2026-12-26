@@ -18,6 +18,8 @@
     <dict/>
     <key>NSMotionUsageDescription</key>
     <string>Нужен гироскоп и акселерометр iPhone для VR-трекинга головы.</string>
+    <key>NSCameraUsageDescription</key>
+    <string>Камера и датчики iPhone нужны ARKit для позиционного 6DoF-трекинга головы. Видео с камеры не отображается и не записывается.</string>
     <key>NSMicrophoneUsageDescription</key>
     <string>ALVR использует микрофон для передачи голосового чата в VR-приложения.</string>
     <key>NSLocalNetworkUsageDescription</key>

@@ -33,8 +33,12 @@ struct SettingsView: View {
                     LabeledContent("Состояние", value: controller.statusText)
                 }
 
-                Section("Гироскоп и линзы шлема") {
-                    Picker("Частота CoreMotion", selection: $settings.motionHz) {
+                Section("6DoF и линзы шлема") {
+                    Text("6DoF использует ARKit и заднюю камеру. Камера должна видеть комнату; её изображение не показывается и не записывается.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+
+                    Picker("Частота трекинга", selection: $settings.motionHz) {
                         Text("60 Гц").tag(60.0)
                         Text("100 Гц").tag(100.0)
                         Text("120 Гц").tag(120.0)

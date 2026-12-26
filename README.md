@@ -24,3 +24,7 @@ while `iproxy` forwards control port 9943 and stream port 9944 to the iPhone.
 This path has not yet been validated on physical iPhone/Windows hardware. If
 the PC already has a service bound to TCP port 9943 or 9944, the port forward
 will fail; stop that service before running the bridge.
+
+Head pose uses ARKit world tracking for 6DoF. The iPhone's rear camera must
+remain uncovered and see a textured, lit environment. Camera frames are used
+locally for tracking and are not sent to the streamer or recorded by the app.

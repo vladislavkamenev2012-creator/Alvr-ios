@@ -1,72 +1,118 @@
-
+import ARKit
 import Foundation
-import CoreMotion
 import simd
 
-final class MotionTracker {
-    private let manager = CMMotionManager()
-    private let queue = OperationQueue()
-    private let attitudeLock = NSLock()
-    private var referenceAttitude: simd_quatf?
-    var onPose: ((simd_quatf, UInt64) -> Void)?
-
-    init() {
-        queue.name = "com.alvrios.motion"
-        queue.qualityOfService = .userInteractive
-    }
-
-    func start(hz: Double, invertPitch: Bool, invertYaw: Bool, invertRoll: Bool) {
-        stop()
-        guard manager.isDeviceMotionAvailable else { return }
-        attitudeLock.lock()
-        referenceAttitude = nil
-        self.invertPitch = invertPitch
-        self.invertYaw = invertYaw
-        self.invertRoll = invertRoll
-        attitudeLock.unlock()
-        manager.deviceMotionUpdateInterval = 1.0 / max(30.0, hz)
-        manager.startDeviceMotionUpdates(
-            using: .xArbitraryCorrectedZVertical,
-            to: queue
-        ) { [weak self] motion, _ in
-            guard let self, let motion else { return }
-            let q = motion.attitude.quaternion
-            let current = simd_quatf(ix: Float(q.x), iy: Float(q.y), iz: Float(q.z), r: Float(q.w))
-            self.attitudeLock.lock()
-            let reference = self.referenceAttitude ?? current
-            self.referenceAttitude = reference
-            let invertPitch = self.invertPitch
-            let invertYaw = self.invertYaw
-            let invertRoll = self.invertRoll
-            self.attitudeLock.unlock()
-
-            let relative = simd_inverse(reference) * current
-            // With the earpiece on the right, device +Y maps to headset +X,
-            // device +X to headset +Y, and device +Z to headset -Z.
-            let halfTurn = Float(0.5).squareRoot()
-            let landscapeSpeakerRight = simd_quatf(
-                ix: halfTurn,
-                iy: halfTurn,
-                iz: 0,
-                r: 0
-            )
-            let headsetRotation = landscapeSpeakerRight * relative * simd_inverse(landscapeSpeakerRight)
-            let quat = simd_quatf(
-                ix: invertPitch ? -headsetRotation.vector.x : headsetRotation.vector.x,
-                iy: invertYaw ? -headsetRotation.vector.y : headsetRotation.vector.y,
-                iz: invertRoll ? -headsetRotation.vector.z : headsetRotation.vector.z,
-                r: headsetRotation.vector.w
-            )
-            let ts = UInt64(max(0.0, motion.timestamp) * 1_000_000_000.0)
-            self.onPose?(quat, ts)
-        }
-    }
-
+final class MotionTracker: NSObject, ARSessionDelegate {
+    private let session = ARSession()
+    private let queue = DispatchQueue(label: "com.alvrios.arkit", qos: .userInteractive)
+    private let poseLock = NSLock()
+    private var referenceTransform: simd_float4x4?
+    private var frameInterval = 0.0
+    private var lastFrameTimestamp = 0.0
     private var invertPitch = true
     private var invertYaw = false
     private var invertRoll = true
+    var onPose: ((simd_quatf, SIMD3<Float>, UInt64) -> Void)?
+    var onError: ((String) -> Void)?
+
+    override init() {
+        super.init()
+        session.delegate = self
+        session.delegateQueue = queue
+    }
+
+    @discardableResult
+    func start(hz: Double, invertPitch: Bool, invertYaw: Bool, invertRoll: Bool) -> Bool {
+        stop()
+        guard ARWorldTrackingConfiguration.isSupported else {
+            onError?("Это устройство не поддерживает позиционный трекинг ARKit")
+            return false
+        }
+
+        poseLock.lock()
+        referenceTransform = nil
+        frameInterval = 1.0 / max(30.0, hz)
+        lastFrameTimestamp = 0
+        self.invertPitch = invertPitch
+        self.invertYaw = invertYaw
+        self.invertRoll = invertRoll
+        poseLock.unlock()
+
+        let configuration = ARWorldTrackingConfiguration()
+        configuration.worldAlignment = .gravity
+        configuration.planeDetection = []
+        configuration.environmentTexturing = .none
+        session.run(configuration, options: [.resetTracking, .removeExistingAnchors])
+        return true
+    }
 
     func stop() {
-        manager.stopDeviceMotionUpdates()
+        session.pause()
+        poseLock.lock()
+        referenceTransform = nil
+        poseLock.unlock()
+    }
+
+    func session(_ session: ARSession, didUpdate frame: ARFrame) {
+        guard case .normal = frame.camera.trackingState else { return }
+
+        let currentTransform = frame.camera.transform
+        poseLock.lock()
+        guard frame.timestamp - lastFrameTimestamp >= frameInterval else {
+            poseLock.unlock()
+            return
+        }
+        lastFrameTimestamp = frame.timestamp
+        let reference = referenceTransform ?? currentTransform
+        referenceTransform = reference
+        let invertPitch = self.invertPitch
+        let invertYaw = self.invertYaw
+        let invertRoll = self.invertRoll
+        poseLock.unlock()
+
+        let relativeTransform = simd_inverse(reference) * currentTransform
+        let relativeRotation = simd_quatf(simd_float3x3(relativeTransform))
+
+        // With the earpiece on the right, device +Y maps to headset +X,
+        // device +X to headset +Y, and device +Z to headset -Z.
+        let halfTurn = Float(0.5).squareRoot()
+        let landscapeSpeakerRight = simd_quatf(
+            ix: halfTurn,
+            iy: halfTurn,
+            iz: 0,
+            r: 0
+        )
+        let headsetRotation =
+            landscapeSpeakerRight * relativeRotation * simd_inverse(landscapeSpeakerRight)
+        let orientation = simd_quatf(
+            ix: invertPitch ? -headsetRotation.vector.x : headsetRotation.vector.x,
+            iy: invertYaw ? -headsetRotation.vector.y : headsetRotation.vector.y,
+            iz: invertRoll ? -headsetRotation.vector.z : headsetRotation.vector.z,
+            r: headsetRotation.vector.w
+        )
+
+        let cameraPosition = SIMD3<Float>(
+            relativeTransform.columns.3.x,
+            relativeTransform.columns.3.y,
+            relativeTransform.columns.3.z
+        )
+        let headsetPosition = simd_act(landscapeSpeakerRight, cameraPosition)
+        let timestampNs = UInt64(max(0, frame.timestamp) * 1_000_000_000)
+        onPose?(orientation, headsetPosition, timestampNs)
+    }
+
+    func session(_ session: ARSession, didFailWithError error: Error) {
+        onError?("Ошибка ARKit: \(error.localizedDescription)")
+    }
+
+    func sessionWasInterrupted(_ session: ARSession) {
+        onError?("ARKit приостановлен; освободите заднюю камеру")
+    }
+
+    func sessionInterruptionEnded(_ session: ARSession) {
+        poseLock.lock()
+        referenceTransform = nil
+        poseLock.unlock()
+        session.run(ARWorldTrackingConfiguration(), options: [.resetTracking, .removeExistingAnchors])
     }
 }

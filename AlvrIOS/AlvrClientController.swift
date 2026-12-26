@@ -32,8 +32,22 @@ final class AlvrClientController: ObservableObject {
                 self?.statusText = message
             }
         }
-        motion.onPose = { quat, ts in
-            alvr_ios_send_head_pose(quat.vector.x, quat.vector.y, quat.vector.z, quat.vector.w, ts)
+        motion.onPose = { quat, position, ts in
+            alvr_ios_send_head_pose(
+                quat.vector.x,
+                quat.vector.y,
+                quat.vector.z,
+                quat.vector.w,
+                position.x,
+                position.y,
+                position.z,
+                ts
+            )
+        }
+        motion.onError = { [weak self] message in
+            DispatchQueue.main.async {
+                self?.statusText = message
+            }
         }
     }
 
@@ -41,7 +55,7 @@ final class AlvrClientController: ObservableObject {
         activeSettings = settings
         renderer?.shaderParams = SIMD3<Float>(settings.k1, settings.k2, settings.eyeOffset)
         if isRunning {
-            startMotionTracking(settings)
+            _ = startMotionTracking(settings)
         }
     }
 
@@ -78,7 +92,13 @@ final class AlvrClientController: ObservableObject {
         if code == 0 {
             isRunning = true
             statusText = useUSBTunnel ? "Ожидание ALVR по USB…" : "Поиск ALVR-сервера…"
-            startMotionTracking(activeSettings)
+            if !startMotionTracking(activeSettings) {
+                alvr_ios_stop()
+                releaseCallbackContext()
+                isRunning = false
+                statusText = "Не удалось запустить ARKit-трекинг"
+                return
+            }
             eventTimer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
                 self?.pollAlvrEvents()
             }
@@ -88,7 +108,8 @@ final class AlvrClientController: ObservableObject {
         }
     }
 
-    private func startMotionTracking(_ settings: AlvrSettings) {
+    @discardableResult
+    private func startMotionTracking(_ settings: AlvrSettings) -> Bool {
         motion.start(
             hz: settings.motionHz,
             invertPitch: settings.invertPitch,

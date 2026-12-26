@@ -24,7 +24,16 @@ typedef struct {
 } AlvrEvent;
 
 int32_t alvr_ios_start(const char *host_ip, bool use_usb_tunnel, AlvrCallbacks callbacks);
-void alvr_ios_send_head_pose(float qx, float qy, float qz, float qw, uint64_t timestamp_ns);
+void alvr_ios_send_head_pose(
+    float qx,
+    float qy,
+    float qz,
+    float qw,
+    float px,
+    float py,
+    float pz,
+    uint64_t timestamp_ns
+);
 void alvr_ios_send_view_params(float ipd_m);
 void alvr_ios_stop(void);
 bool alvr_ios_poll_event(AlvrEvent *event);

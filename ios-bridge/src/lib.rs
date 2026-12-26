@@ -178,7 +178,16 @@ fn stop_announcer() {
 }
 
 #[no_mangle]
-pub extern "C" fn alvr_ios_send_head_pose(qx: f32, qy: f32, qz: f32, qw: f32, timestamp_ns: u64) {
+pub extern "C" fn alvr_ios_send_head_pose(
+    qx: f32,
+    qy: f32,
+    qz: f32,
+    qw: f32,
+    px: f32,
+    py: f32,
+    pz: f32,
+    timestamp_ns: u64,
+) {
     if let Some(context) = client().lock().as_ref() {
         context.send_tracking(
             Duration::from_nanos(timestamp_ns),
@@ -187,7 +196,7 @@ pub extern "C" fn alvr_ios_send_head_pose(qx: f32, qy: f32, qz: f32, qw: f32, ti
                 DeviceMotion {
                     pose: Pose {
                         orientation: Quat::from_xyzw(qx, qy, qz, qw),
-                        position: Vec3::ZERO,
+                        position: Vec3::new(px, py, pz),
                     },
                     linear_velocity: Vec3::ZERO,
                     angular_velocity: Vec3::ZERO,
