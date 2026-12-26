@@ -10,7 +10,7 @@ use libc::{c_char, c_void, size_t};
 use std::{
     ffi::{CStr, CString},
     net::{Ipv4Addr, SocketAddrV4, UdpSocket},
-    ptr,
+    ptr, slice,
     str::FromStr,
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -186,6 +186,8 @@ pub extern "C" fn alvr_ios_send_head_pose(
     px: f32,
     py: f32,
     pz: f32,
+    left_hand_positions: *const f32,
+    right_hand_positions: *const f32,
     timestamp_ns: u64,
 ) {
     if let Some(context) = client().lock().as_ref() {
@@ -202,10 +204,33 @@ pub extern "C" fn alvr_ios_send_head_pose(
                     angular_velocity: Vec3::ZERO,
                 },
             )],
-            [None, None],
+            [
+                hand_skeleton_from_positions(left_hand_positions),
+                hand_skeleton_from_positions(right_hand_positions),
+            ],
             FaceData::default(),
         );
     }
+}
+
+fn hand_skeleton_from_positions(positions: *const f32) -> Option<[Pose; 26]> {
+    if positions.is_null() {
+        return None;
+    }
+
+    let positions = unsafe { slice::from_raw_parts(positions, 26 * 3) };
+    if !positions.iter().all(|value| value.is_finite()) {
+        return None;
+    }
+
+    Some(std::array::from_fn(|joint| Pose {
+        orientation: Quat::IDENTITY,
+        position: Vec3::new(
+            positions[joint * 3],
+            positions[joint * 3 + 1],
+            positions[joint * 3 + 2],
+        ),
+    }))
 }
 
 #[no_mangle]

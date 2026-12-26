@@ -30,3 +30,10 @@ remain uncovered and see a textured, lit environment. Camera frames are used
 locally for tracking and are not sent to the streamer or recorded by the app.
 The app starts with a default eye height of 1.65 m above the floor; adjust
 **Высота глаз от пола** in settings to match your standing or seated setup.
+Optional hand tracking uses Vision to detect both hands in the camera image,
+then sends ALVR's 26-joint hand skeletons. LiDAR-equipped iPhones use ARKit
+scene depth; other models estimate depth from apparent hand size. In the
+ALVR dashboard, enable hand tracking/gestures under **Headset → Controllers**.
+Keep both hands in front of the headset camera and well lit. This is camera-
+based tracking, not native controller tracking; occlusion and estimated depth
+can affect accuracy.

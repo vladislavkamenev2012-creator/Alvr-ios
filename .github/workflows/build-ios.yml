@@ -41,7 +41,7 @@ jobs:
                   INFOPLIST_FILE: AlvrIOS/Info.plist
                   SWIFT_OBJC_BRIDGING_HEADER: AlvrIOS/AlvrIOS-Bridging-Header.h
                   LIBRARY_SEARCH_PATHS: "$(inherited) $(PROJECT_DIR)/ios-bridge/target/aarch64-apple-ios/release"
-                  OTHER_LDFLAGS: "$(inherited) -lalvr_ios_bridge -framework CoreMotion -framework VideoToolbox -framework CoreMedia -framework MetalKit -framework Network -framework AVFoundation -framework AudioToolbox -framework CoreAudio -framework Metal -framework QuartzCore -framework CoreGraphics -framework CoreVideo -framework IOSurface"
+                  OTHER_LDFLAGS: "$(inherited) -lalvr_ios_bridge -framework CoreMotion -framework VideoToolbox -framework CoreMedia -framework MetalKit -framework Network -framework AVFoundation -framework AudioToolbox -framework CoreAudio -framework Metal -framework QuartzCore -framework CoreGraphics -framework CoreVideo -framework IOSurface -framework Vision"
                   CODE_SIGNING_ALLOWED: NO
           EOF
           xcodegen generate

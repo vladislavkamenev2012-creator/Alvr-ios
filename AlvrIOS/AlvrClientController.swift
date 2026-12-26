@@ -32,17 +32,23 @@ final class AlvrClientController: ObservableObject {
                 self?.statusText = message
             }
         }
-        motion.onPose = { quat, position, ts in
-            alvr_ios_send_head_pose(
-                quat.vector.x,
-                quat.vector.y,
-                quat.vector.z,
-                quat.vector.w,
-                position.x,
-                position.y,
-                position.z,
-                ts
-            )
+        motion.onPose = { quat, position, leftHand, rightHand, ts in
+            withOptionalFloatBuffer(leftHand) { leftPointer in
+                withOptionalFloatBuffer(rightHand) { rightPointer in
+                    alvr_ios_send_head_pose(
+                        quat.vector.x,
+                        quat.vector.y,
+                        quat.vector.z,
+                        quat.vector.w,
+                        position.x,
+                        position.y,
+                        position.z,
+                        leftPointer,
+                        rightPointer,
+                        ts
+                    )
+                }
+            }
         }
         motion.onError = { [weak self] message in
             DispatchQueue.main.async {
@@ -113,6 +119,7 @@ final class AlvrClientController: ObservableObject {
         motion.start(
             hz: settings.motionHz,
             headHeight: settings.headHeight,
+            handTrackingEnabled: settings.handTrackingEnabled,
             invertPitch: settings.invertPitch,
             invertYaw: settings.invertYaw,
             invertRoll: settings.invertRoll
@@ -188,4 +195,12 @@ final class AlvrClientController: ObservableObject {
     deinit {
         stop()
     }
+}
+
+private func withOptionalFloatBuffer<Result>(
+    _ values: [Float]?,
+    body: (UnsafePointer<Float>?) -> Result
+) -> Result {
+    guard let values else { return body(nil) }
+    return values.withUnsafeBufferPointer { body($0.baseAddress) }
 }

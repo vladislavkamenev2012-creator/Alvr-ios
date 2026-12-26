@@ -38,6 +38,11 @@ struct SettingsView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
 
+                    Toggle("Отслеживание рук", isOn: $settings.handTrackingEnabled)
+                    Text("Руки должны попадать в изображение задней камеры. Для управления жестами включите Hand Tracking / Gestures в настройках ALVR на ПК.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+
                     VStack(alignment: .leading) {
                         Text("Высота глаз от пола: \(settings.headHeight, specifier: "%.2f") м")
                         Slider(value: $settings.headHeight, in: 0.5...2.5, step: 0.01)

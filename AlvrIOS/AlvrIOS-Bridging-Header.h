@@ -32,6 +32,8 @@ void alvr_ios_send_head_pose(
     float px,
     float py,
     float pz,
+    const float *left_hand_positions,
+    const float *right_hand_positions,
     uint64_t timestamp_ns
 );
 void alvr_ios_send_view_params(float ipd_m);
