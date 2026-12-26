@@ -80,7 +80,26 @@ final class MotionTracker: NSObject, ARSessionDelegate {
         poseLock.unlock()
 
         let relativeTransform = simd_inverse(reference) * currentTransform
-        let relativeRotation = simd_quatf(simd_float3x3(relativeTransform))
+        let rotationMatrix = simd_float3x3(
+            columns: (
+                SIMD3<Float>(
+                    relativeTransform.columns.0.x,
+                    relativeTransform.columns.0.y,
+                    relativeTransform.columns.0.z
+                ),
+                SIMD3<Float>(
+                    relativeTransform.columns.1.x,
+                    relativeTransform.columns.1.y,
+                    relativeTransform.columns.1.z
+                ),
+                SIMD3<Float>(
+                    relativeTransform.columns.2.x,
+                    relativeTransform.columns.2.y,
+                    relativeTransform.columns.2.z
+                )
+            )
+        )
+        let relativeRotation = simd_quatf(rotationMatrix)
 
         // With the earpiece on the right, device +Y maps to headset +X,
         // device +X to headset +Y, and device +Z to headset -Z.
