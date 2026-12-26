@@ -109,7 +109,7 @@ final class AlvrClientController: ObservableObject {
                 alvr_ios_send_view_params(0.064)
                 statusText = "Подключено к ALVR, запускается поток…"
             case 3:
-                statusText = "Поток остановлен"
+                statusText = "Поток прерван; ALVR пытается подключиться снова…"
             case 4:
                 configureDecoder(codec: event.codec)
             default:
