@@ -12,6 +12,7 @@ final class MotionTracker: NSObject, ARSessionDelegate {
     private var invertPitch = true
     private var invertYaw = false
     private var invertRoll = true
+    private var headHeight: Float = 1.65
     var onPose: ((simd_quatf, SIMD3<Float>, UInt64) -> Void)?
     var onError: ((String) -> Void)?
 
@@ -22,7 +23,13 @@ final class MotionTracker: NSObject, ARSessionDelegate {
     }
 
     @discardableResult
-    func start(hz: Double, invertPitch: Bool, invertYaw: Bool, invertRoll: Bool) -> Bool {
+    func start(
+        hz: Double,
+        headHeight: Float,
+        invertPitch: Bool,
+        invertYaw: Bool,
+        invertRoll: Bool
+    ) -> Bool {
         stop()
         guard ARWorldTrackingConfiguration.isSupported else {
             onError?("Это устройство не поддерживает позиционный трекинг ARKit")
@@ -36,6 +43,7 @@ final class MotionTracker: NSObject, ARSessionDelegate {
         self.invertPitch = invertPitch
         self.invertYaw = invertYaw
         self.invertRoll = invertRoll
+        self.headHeight = min(max(headHeight, 0.5), 2.5)
         poseLock.unlock()
 
         let configuration = ARWorldTrackingConfiguration()
@@ -68,6 +76,7 @@ final class MotionTracker: NSObject, ARSessionDelegate {
         let invertPitch = self.invertPitch
         let invertYaw = self.invertYaw
         let invertRoll = self.invertRoll
+        let headHeight = self.headHeight
         poseLock.unlock()
 
         let relativeTransform = simd_inverse(reference) * currentTransform
@@ -96,7 +105,8 @@ final class MotionTracker: NSObject, ARSessionDelegate {
             relativeTransform.columns.3.y,
             relativeTransform.columns.3.z
         )
-        let headsetPosition = simd_act(landscapeSpeakerRight, cameraPosition)
+        var headsetPosition = simd_act(landscapeSpeakerRight, cameraPosition)
+        headsetPosition.y += headHeight
         let timestampNs = UInt64(max(0, frame.timestamp) * 1_000_000_000)
         onPose?(orientation, headsetPosition, timestampNs)
     }

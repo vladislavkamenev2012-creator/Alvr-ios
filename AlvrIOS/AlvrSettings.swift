@@ -25,6 +25,7 @@ final class AlvrSettings: ObservableObject {
         static let k2 = "alvr.k2"
         static let eyeOffset = "alvr.eye_offset"
         static let motionHz = "alvr.motion_hz"
+        static let headHeight = "alvr.head_height"
         static let invertPitch = "alvr.invert_pitch"
         static let invertYaw = "alvr.invert_yaw"
         static let invertRoll = "alvr.invert_roll"
@@ -48,6 +49,9 @@ final class AlvrSettings: ObservableObject {
     @Published var motionHz: Double {
         didSet { UserDefaults.standard.set(motionHz, forKey: Keys.motionHz) }
     }
+    @Published var headHeight: Float {
+        didSet { UserDefaults.standard.set(headHeight, forKey: Keys.headHeight) }
+    }
     @Published var invertPitch: Bool {
         didSet { UserDefaults.standard.set(invertPitch, forKey: Keys.invertPitch) }
     }
@@ -67,6 +71,7 @@ final class AlvrSettings: ObservableObject {
         self.k2 = ud.object(forKey: Keys.k2) as? Float ?? 0.04
         self.eyeOffset = ud.object(forKey: Keys.eyeOffset) as? Float ?? 0.0
         self.motionHz = ud.object(forKey: Keys.motionHz) as? Double ?? 120.0
+        self.headHeight = min(max(ud.object(forKey: Keys.headHeight) as? Float ?? 1.65, 0.5), 2.5)
         self.invertPitch = ud.object(forKey: Keys.invertPitch) as? Bool ?? true
         self.invertYaw = ud.object(forKey: Keys.invertYaw) as? Bool ?? false
         self.invertRoll = ud.object(forKey: Keys.invertRoll) as? Bool ?? true

@@ -112,6 +112,7 @@ final class AlvrClientController: ObservableObject {
     private func startMotionTracking(_ settings: AlvrSettings) -> Bool {
         motion.start(
             hz: settings.motionHz,
+            headHeight: settings.headHeight,
             invertPitch: settings.invertPitch,
             invertYaw: settings.invertYaw,
             invertRoll: settings.invertRoll

@@ -28,3 +28,5 @@ will fail; stop that service before running the bridge.
 Head pose uses ARKit world tracking for 6DoF. The iPhone's rear camera must
 remain uncovered and see a textured, lit environment. Camera frames are used
 locally for tracking and are not sent to the streamer or recorded by the app.
+The app starts with a default eye height of 1.65 m above the floor; adjust
+**Высота глаз от пола** in settings to match your standing or seated setup.

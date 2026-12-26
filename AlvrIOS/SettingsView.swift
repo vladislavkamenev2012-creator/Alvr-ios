@@ -34,9 +34,14 @@ struct SettingsView: View {
                 }
 
                 Section("6DoF и линзы шлема") {
-                    Text("6DoF использует ARKit и заднюю камеру. Камера должна видеть комнату; её изображение не показывается и не записывается.")
+                    Text("6DoF использует ARKit и заднюю камеру. Камера должна видеть комнату; её изображение не показывается и не записывается. Высота задаёт положение глаз над полом.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+
+                    VStack(alignment: .leading) {
+                        Text("Высота глаз от пола: \(settings.headHeight, specifier: "%.2f") м")
+                        Slider(value: $settings.headHeight, in: 0.5...2.5, step: 0.01)
+                    }
 
                     Picker("Частота трекинга", selection: $settings.motionHz) {
                         Text("60 Гц").tag(60.0)
