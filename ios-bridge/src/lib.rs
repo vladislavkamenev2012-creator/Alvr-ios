@@ -57,17 +57,26 @@ fn client() -> &'static Mutex<Option<ClientCoreContext>> {
 }
 
 #[no_mangle]
-pub extern "C" fn alvr_ios_start(host_ip: *const c_char, callbacks: AlvrCallbacks) -> i32 {
-    if host_ip.is_null() {
-        return -1;
-    }
+pub extern "C" fn alvr_ios_start(
+    host_ip: *const c_char,
+    use_usb_tunnel: bool,
+    callbacks: AlvrCallbacks,
+) -> i32 {
     let Some(on_frame) = callbacks.on_frame else {
-        return -2;
+        return -1;
     };
 
-    let host_ip = unsafe { CStr::from_ptr(host_ip) }.to_string_lossy();
-    let Ok(host_ip) = Ipv4Addr::from_str(&host_ip) else {
-        return -3;
+    let host_ip = if use_usb_tunnel {
+        None
+    } else {
+        if host_ip.is_null() {
+            return -2;
+        }
+        let host_ip = unsafe { CStr::from_ptr(host_ip) }.to_string_lossy();
+        let Ok(host_ip) = Ipv4Addr::from_str(&host_ip) else {
+            return -3;
+        };
+        Some(host_ip)
     };
 
     LOGGING.call_once(alvr_client_core::init_logging);
@@ -88,49 +97,51 @@ pub extern "C" fn alvr_ios_start(host_ip: *const c_char, callbacks: AlvrCallback
         })
     });
 
-    let mut hostname_buffer = [0 as c_char; 64];
-    let hostname_length = unsafe { alvr_hostname(ptr::null_mut()) } as usize;
-    if hostname_length == 0 || hostname_length > hostname_buffer.len() {
-        return -4;
-    }
-    unsafe {
-        alvr_hostname(hostname_buffer.as_mut_ptr());
-    }
-    let hostname = unsafe { CStr::from_ptr(hostname_buffer.as_ptr()) }.to_bytes();
-    if hostname.len() > 32 {
-        return -5;
-    }
-
-    let mut packet = [0u8; 56];
-    packet[..4].copy_from_slice(b"ALVR");
-    packet[16..24].copy_from_slice(&alvr_common::protocol_id_u64().to_le_bytes());
-    packet[24..24 + hostname.len()].copy_from_slice(hostname);
-
     stop_announcer();
-    let socket = match UdpSocket::bind("0.0.0.0:0") {
-        Ok(socket) => socket,
-        Err(_) => return -6,
-    };
-    let stop = Arc::new(AtomicBool::new(false));
-    let thread_stop = Arc::clone(&stop);
-    let target = SocketAddrV4::new(host_ip, CONTROL_PORT);
-    let announcer_thread = match thread::Builder::new()
-        .name("alvr-ios-announcer".to_owned())
-        .spawn(move || {
-            while !thread_stop.load(Ordering::Relaxed) {
-                if let Err(error) = socket.send_to(&packet, target) {
-                    *STATUS.lock() = format!("Ошибка UDP-поиска ALVR: {error}");
+    if let Some(host_ip) = host_ip {
+        let mut hostname_buffer = [0 as c_char; 64];
+        let hostname_length = unsafe { alvr_hostname(ptr::null_mut()) } as usize;
+        if hostname_length == 0 || hostname_length > hostname_buffer.len() {
+            return -4;
+        }
+        unsafe {
+            alvr_hostname(hostname_buffer.as_mut_ptr());
+        }
+        let hostname = unsafe { CStr::from_ptr(hostname_buffer.as_ptr()) }.to_bytes();
+        if hostname.len() > 32 {
+            return -5;
+        }
+
+        let mut packet = [0u8; 56];
+        packet[..4].copy_from_slice(b"ALVR");
+        packet[16..24].copy_from_slice(&alvr_common::protocol_id_u64().to_le_bytes());
+        packet[24..24 + hostname.len()].copy_from_slice(hostname);
+
+        let socket = match UdpSocket::bind("0.0.0.0:0") {
+            Ok(socket) => socket,
+            Err(_) => return -6,
+        };
+        let stop = Arc::new(AtomicBool::new(false));
+        let thread_stop = Arc::clone(&stop);
+        let target = SocketAddrV4::new(host_ip, CONTROL_PORT);
+        let announcer_thread = match thread::Builder::new()
+            .name("alvr-ios-announcer".to_owned())
+            .spawn(move || {
+                while !thread_stop.load(Ordering::Relaxed) {
+                    if let Err(error) = socket.send_to(&packet, target) {
+                        *STATUS.lock() = format!("Ошибка UDP-поиска ALVR: {error}");
+                    }
+                    thread::sleep(Duration::from_millis(500));
                 }
-                thread::sleep(Duration::from_millis(500));
-            }
-        }) {
-        Ok(thread) => thread,
-        Err(_) => return -7,
-    };
-    *ANNOUNCER.lock() = Some(Announcer {
-        stop,
-        thread: announcer_thread,
-    });
+            }) {
+            Ok(thread) => thread,
+            Err(_) => return -7,
+        };
+        *ANNOUNCER.lock() = Some(Announcer {
+            stop,
+            thread: announcer_thread,
+        });
+    }
 
     let callback_context = callbacks.ctx as usize;
     context.set_decoder_input_callback(Box::new(move |timestamp, data| {
@@ -142,7 +153,10 @@ pub extern "C" fn alvr_ios_start(host_ip: *const c_char, callbacks: AlvrCallback
         )
     }));
     context.resume();
-    *STATUS.lock() = format!("Поиск ALVR-сервера: {host_ip}");
+    *STATUS.lock() = host_ip.map_or_else(
+        || "Ожидание ALVR-сервера через USB".to_owned(),
+        |host_ip| format!("Поиск ALVR-сервера: {host_ip}"),
+    );
     0
 }
 

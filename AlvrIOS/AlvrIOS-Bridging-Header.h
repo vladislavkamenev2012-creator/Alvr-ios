@@ -23,7 +23,7 @@ typedef struct {
     int32_t codec;
 } AlvrEvent;
 
-int32_t alvr_ios_start(const char *host_ip, AlvrCallbacks callbacks);
+int32_t alvr_ios_start(const char *host_ip, bool use_usb_tunnel, AlvrCallbacks callbacks);
 void alvr_ios_send_head_pose(float qx, float qy, float qz, float qw, uint64_t timestamp_ns);
 void alvr_ios_send_view_params(float ipd_m);
 void alvr_ios_stop(void);

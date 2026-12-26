@@ -31,7 +31,7 @@ struct ContentView: View {
             if showControls {
                 VStack {
                     HStack {
-                        Text("\(controller.statusText) · \(settings.pcIP)")
+                        Text("\(controller.statusText) · \(settings.connectionMode == .wifi ? settings.pcIP : "USB")")
                             .font(.caption)
                             .padding(8)
                             .background(.black.opacity(0.65))

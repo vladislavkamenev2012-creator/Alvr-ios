@@ -15,14 +15,16 @@ struct SettingsView: View {
                         }
                     }
 
-                    TextField("IPv4-адрес компьютера", text: $settings.pcIP)
-                        .keyboardType(.decimalPad)
-                        .autocorrectionDisabled()
+                    if settings.connectionMode == .wifi {
+                        TextField("IPv4-адрес компьютера", text: $settings.pcIP)
+                            .keyboardType(.decimalPad)
+                            .autocorrectionDisabled()
 
-                    if !settings.isValidIP {
-                        Text("Укажите корректный IPv4-адрес")
-                            .font(.caption)
-                            .foregroundStyle(.red)
+                        if !settings.isValidIP {
+                            Text("Укажите корректный IPv4-адрес")
+                                .font(.caption)
+                                .foregroundStyle(.red)
+                        }
                     }
 
                     Text(connectionInstructions)
@@ -76,10 +78,10 @@ struct SettingsView: View {
         switch settings.connectionMode {
         case .wifi:
             transportInstructions = "Подключите iPhone и ПК к одной сети Wi-Fi и укажите IP компьютера в этой сети."
-        case .usbEthernet:
-            transportInstructions = "Для проводного соединения нужен Ethernet-адаптер, подключённый к iPhone (USB-C или Lightning) и кабель Ethernet до ПК. Укажите IP проводного интерфейса ПК; при необходимости задайте обоим интерфейсам статические адреса в одной подсети. Один USB-кабель с режимом модема iPhone не создаёт поддерживаемое соединение ALVR от телефона к ПК."
+        case .usbCable:
+            transportInstructions = "Подключите iPhone одним USB-кабелем к ПК и подтвердите доверие компьютеру на iPhone. На ПК запустите scripts/windows-usb-bridge.ps1 (нужен iproxy.exe от libimobiledevice и драйвер Apple Mobile Device). В ALVR Dashboard добавьте доверенное устройство с IP 127.0.0.1. Не включайте отдельный переключатель Wired Connection — он требует Android/ADB."
         }
 
-        return "\(transportInstructions) Нажмите «Старт», затем в ALVR Dashboard откройте Devices и нажмите Trust рядом с iPhone. Не включайте Wired Connection в ALVR: этот режим рассчитан на Android/ADB. Выберите H.264 или HEVC; AV1 пока не поддерживается."
+        return "\(transportInstructions) Нажмите «Старт» в приложении. Выберите H.264 или HEVC; AV1 пока не поддерживается."
     }
 }

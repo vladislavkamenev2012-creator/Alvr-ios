@@ -1,1 +1,26 @@
 # Alvr-ios
+
+## One-cable USB connection (Windows)
+
+This forwards ALVR's control and media TCP ports over Apple's USB device
+connection. The ALVR client may still send discovery broadcasts on available
+network interfaces, but the stream is routed through the USB tunnel.
+
+1. Install Apple Devices or iTunes on Windows so the Apple Mobile Device USB
+   driver is available. Connect the iPhone by USB and tap **Trust** on the
+   iPhone.
+2. Install a Windows build of `iproxy.exe` from libimobiledevice and add its
+   tools directory to `PATH`.
+3. Run `scripts/windows-usb-bridge.ps1` in PowerShell and leave its window
+   open. If more than one iPhone is connected, pass its UDID:
+   `.\scripts\windows-usb-bridge.ps1 -DeviceId <UDID>`.
+4. In ALVR Dashboard → Devices, add a trusted client with manual IP
+   `127.0.0.1`. Do not enable the separate **Wired Connection** switch; that
+   option uses ADB and is Android-specific.
+5. In the iOS app, select **USB-кабель**, then press **Старт**.
+
+ALVR treats a loopback client address as wired and negotiates TCP streaming,
+while `iproxy` forwards control port 9943 and stream port 9944 to the iPhone.
+This path has not yet been validated on physical iPhone/Windows hardware. If
+the PC already has a service bound to TCP port 9943 or 9944, the port forward
+will fail; stop that service before running the bridge.

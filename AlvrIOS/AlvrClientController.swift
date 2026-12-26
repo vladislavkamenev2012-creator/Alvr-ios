@@ -47,7 +47,8 @@ final class AlvrClientController: ObservableObject {
 
     func start() {
         guard !isRunning else { return }
-        guard activeSettings.isValidIP else {
+        let useUSBTunnel = activeSettings.connectionMode == .usbCable
+        guard useUSBTunnel || activeSettings.isValidIP else {
             statusText = "Укажите корректный IPv4-адрес ПК в настройках"
             return
         }
@@ -65,13 +66,18 @@ final class AlvrClientController: ObservableObject {
             }
         )
 
-        let code = activeSettings.pcIP.withCString { ip in
-            alvr_ios_start(ip, callbacks)
+        let code: Int32
+        if useUSBTunnel {
+            code = alvr_ios_start(nil, true, callbacks)
+        } else {
+            code = activeSettings.pcIP.withCString { ip in
+                alvr_ios_start(ip, false, callbacks)
+            }
         }
 
         if code == 0 {
             isRunning = true
-            statusText = "Поиск ALVR-сервера…"
+            statusText = useUSBTunnel ? "Ожидание ALVR по USB…" : "Поиск ALVR-сервера…"
             motion.start(hz: activeSettings.motionHz)
             eventTimer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
                 self?.pollAlvrEvents()

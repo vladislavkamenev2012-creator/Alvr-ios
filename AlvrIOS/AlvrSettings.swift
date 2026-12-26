@@ -3,7 +3,7 @@ import Combine
 
 enum AlvrConnectionMode: String, CaseIterable, Identifiable {
     case wifi
-    case usbEthernet
+    case usbCable
 
     var id: String { rawValue }
 
@@ -11,8 +11,8 @@ enum AlvrConnectionMode: String, CaseIterable, Identifiable {
         switch self {
         case .wifi:
             return "Wi-Fi"
-        case .usbEthernet:
-            return "USB-Ethernet"
+        case .usbCable:
+            return "USB-кабель"
         }
     }
 }
