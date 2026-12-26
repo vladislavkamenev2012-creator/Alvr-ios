@@ -101,22 +101,11 @@ final class MotionTracker: NSObject, ARSessionDelegate {
         )
         let relativeRotation = simd_quatf(rotationMatrix)
 
-        // With the earpiece on the right, device +Y maps to headset +X,
-        // device +X to headset +Y, and device +Z to headset -Z.
-        let halfTurn = Float(0.5).squareRoot()
-        let landscapeSpeakerRight = simd_quatf(
-            ix: halfTurn,
-            iy: halfTurn,
-            iz: 0,
-            r: 0
-        )
-        let headsetRotation =
-            landscapeSpeakerRight * relativeRotation * simd_inverse(landscapeSpeakerRight)
         let orientation = simd_quatf(
-            ix: invertPitch ? -headsetRotation.vector.x : headsetRotation.vector.x,
-            iy: invertYaw ? -headsetRotation.vector.y : headsetRotation.vector.y,
-            iz: invertRoll ? -headsetRotation.vector.z : headsetRotation.vector.z,
-            r: headsetRotation.vector.w
+            ix: invertPitch ? -relativeRotation.vector.x : relativeRotation.vector.x,
+            iy: invertYaw ? -relativeRotation.vector.y : relativeRotation.vector.y,
+            iz: invertRoll ? -relativeRotation.vector.z : relativeRotation.vector.z,
+            r: relativeRotation.vector.w
         )
 
         let cameraPosition = SIMD3<Float>(
@@ -124,7 +113,7 @@ final class MotionTracker: NSObject, ARSessionDelegate {
             relativeTransform.columns.3.y,
             relativeTransform.columns.3.z
         )
-        var headsetPosition = simd_act(landscapeSpeakerRight, cameraPosition)
+        var headsetPosition = cameraPosition
         headsetPosition.y += headHeight
         let timestampNs = UInt64(max(0, frame.timestamp) * 1_000_000_000)
         onPose?(orientation, headsetPosition, timestampNs)
