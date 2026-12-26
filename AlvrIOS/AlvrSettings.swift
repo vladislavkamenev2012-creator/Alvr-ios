@@ -1,9 +1,26 @@
 import Foundation
 import Combine
 
+enum AlvrConnectionMode: String, CaseIterable, Identifiable {
+    case wifi
+    case usbEthernet
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .wifi:
+            return "Wi-Fi"
+        case .usbEthernet:
+            return "USB-Ethernet"
+        }
+    }
+}
+
 final class AlvrSettings: ObservableObject {
     private enum Keys {
         static let pcIP = "alvr.pc_ip"
+        static let connectionMode = "alvr.connection_mode"
         static let k1 = "alvr.k1"
         static let k2 = "alvr.k2"
         static let eyeOffset = "alvr.eye_offset"
@@ -12,6 +29,9 @@ final class AlvrSettings: ObservableObject {
 
     @Published var pcIP: String {
         didSet { UserDefaults.standard.set(pcIP, forKey: Keys.pcIP) }
+    }
+    @Published var connectionMode: AlvrConnectionMode {
+        didSet { UserDefaults.standard.set(connectionMode.rawValue, forKey: Keys.connectionMode) }
     }
     @Published var k1: Float {
         didSet { UserDefaults.standard.set(k1, forKey: Keys.k1) }
@@ -29,6 +49,8 @@ final class AlvrSettings: ObservableObject {
     init() {
         let ud = UserDefaults.standard
         self.pcIP = ud.string(forKey: Keys.pcIP) ?? "192.168.1.50"
+        self.connectionMode = ud.string(forKey: Keys.connectionMode)
+            .flatMap(AlvrConnectionMode.init(rawValue:)) ?? .wifi
         self.k1 = ud.object(forKey: Keys.k1) as? Float ?? 0.18
         self.k2 = ud.object(forKey: Keys.k2) as? Float ?? 0.04
         self.eyeOffset = ud.object(forKey: Keys.eyeOffset) as? Float ?? 0.0
